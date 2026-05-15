@@ -1,21 +1,21 @@
 package backend
 
 import (
-    "context"
-    "fmt"
-    "io"
+	"context"
+	"fmt"
+	"io"
 
-    "around/constants"
+	"around/constants"
 
-    "cloud.google.com/go/storage"
+	"cloud.google.com/go/storage"
 )
 
 var (
 	//创建一个GCSBackend作为全局变量
-    GCSBackend *GoogleCloudStorageBackend
+	GCSBackend *GoogleCloudStorageBackend
 )
 
-/* 
+/*
 定义包装这个连接的包装类
 
 benefits
@@ -35,52 +35,53 @@ benefits
 这比在每个需要访问存储的地方单独配置要简单和容易维护得多
 */
 type GoogleCloudStorageBackend struct {
-    client *storage.Client
-    bucket string
+	client *storage.Client
+	bucket string
 }
 
 func InitGCSBackend() {
 	//创建一个连接，即client，用来连接GCS
-    client, err := storage.NewClient(context.Background())
-    if err != nil {
-        panic(err)
-    }
+	client, err := storage.NewClient(context.Background())
+	if err != nil {
+		panic(err)
+	}
 
-    GCSBackend = &GoogleCloudStorageBackend{
-        client: client,
-        bucket: constants.GCS_BUCKET,
-    }
+	GCSBackend = &GoogleCloudStorageBackend{
+		client: client,
+		// Phase 1: bucket name is environment-backed so the same binary can run locally or on GCP.
+		bucket: constants.GCSBucket(),
+	}
 }
 
-//读取文件(r), 文件名(objectName); 返回String(URL)和err
-//io.Reader是一个接口， 是multipart的父类
+// 读取文件(r), 文件名(objectName); 返回String(URL)和err
+// io.Reader是一个接口， 是multipart的父类
 func (backend *GoogleCloudStorageBackend) SaveToGCS(r io.Reader, objectName string) (string, error) {
-    ctx := context.Background()
+	ctx := context.Background()
 	//通过backend *GoogleCloudStorageBackend这个连接在GCS上创建一个储存的空间
-    object := backend.client.Bucket(backend.bucket).Object(objectName)
-    wc := object.NewWriter(ctx)
+	object := backend.client.Bucket(backend.bucket).Object(objectName)
+	wc := object.NewWriter(ctx)
 	//把文件r写到wc中，即存储到GCS中
-    if _, err := io.Copy(wc, r); err != nil {
-        return "", err
-    }
+	if _, err := io.Copy(wc, r); err != nil {
+		return "", err
+	}
 
 	//关闭通道
-    if err := wc.Close(); err != nil {
-        return "", err
-    }
+	if err := wc.Close(); err != nil {
+		return "", err
+	}
 
 	//ACL ：Access Control List, 即谁能访问这个文件。 此处设置为所有人均可读
 	//因为客户端和后端在这个system中都会访问GCS，因此需要扩大权限
-    if err := object.ACL().Set(ctx, storage.AllUsers, storage.RoleReader); err != nil {
-        return "", err
-    }
+	if err := object.ACL().Set(ctx, storage.AllUsers, storage.RoleReader); err != nil {
+		return "", err
+	}
 
 	//拿到这个文件的attributes，其中包含url
-    attrs, err := object.Attrs(ctx)
-    if err != nil {
-        return "", err
-    }
+	attrs, err := object.Attrs(ctx)
+	if err != nil {
+		return "", err
+	}
 
-    fmt.Printf("File is saved to GCS: %s\n", attrs.MediaLink)
-    return attrs.MediaLink, nil
+	fmt.Printf("File is saved to GCS: %s\n", attrs.MediaLink)
+	return attrs.MediaLink, nil
 }
